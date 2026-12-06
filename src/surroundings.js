@@ -178,6 +178,7 @@ export function buildSky(shared) {
     uSharp: { value: 0 },
     uAmount: { value: 1 },
     uStars: { value: 0 },
+    uReal: { value: 0 },
   };
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(6000, 32, 16),
@@ -194,7 +195,7 @@ export function buildSky(shared) {
         }`,
       fragmentShader: /* glsl */ `
         uniform sampler2D tNoise;
-        uniform float time, uSharp, uAmount, uStars;
+        uniform float time, uSharp, uAmount, uStars, uReal;
         uniform vec3 uTop, uHorizon, uCloud, uShade, uSun, uSunDir;
         varying vec3 vDir;
         float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -206,9 +207,17 @@ export function buildSky(shared) {
           float h = max(dir.y, 0.0);
           vec3 col = mix(uHorizon, uTop, pow(h, 0.4));
           float sd = max(dot(dir, normalize(uSunDir)), 0.0);
-          // a big flat comic sun with a warm halo
-          col += uSun * (pow(sd, 8.0) * 0.55 + pow(sd, 90.0) * 0.6);
-          col = mix(col, vec3(1.0, 0.97, 0.86) * 1.6, smoothstep(0.99935, 0.9995, sd) * step(0.001, dot(uSun, uSun)));
+          if (uReal > 0.5) {
+            // a camera's sun: a small white-hot disk (about half a degree) in a wide haze (Mie scattering),
+            // the horizon band brightened by the long path through the air
+            col *= 1.0 + 0.35 * pow(1.0 - h, 6.0);
+            col += uSun * (pow(sd, 6.0) * 0.4 + pow(sd, 60.0) * 0.8 + pow(sd, 900.0) * 3.0);
+            col += vec3(1.0, 0.96, 0.88) * 30.0 * smoothstep(0.99996, 0.99999, sd) * step(0.001, dot(uSun, uSun));
+          } else {
+            // a big flat comic sun with a warm halo
+            col += uSun * (pow(sd, 8.0) * 0.55 + pow(sd, 90.0) * 0.6);
+            col = mix(col, vec3(1.0, 0.97, 0.86) * 1.6, smoothstep(0.99935, 0.9995, sd) * step(0.001, dot(uSun, uSun)));
+          }
           vec2 uv = dir.xz / (dir.y + 0.1) * 0.07 + vec2(time * 0.002, time * 0.0012);
           float n = clouds(uv);
           float lo = mix(0.42, 0.56, uSharp);
@@ -246,6 +255,7 @@ export function buildSky(shared) {
       uniforms.uSharp.value = c.sharp;
       uniforms.uAmount.value = c.amount;
       uniforms.uStars.value = c.stars ?? 0;
+      uniforms.uReal.value = c.real ? 1 : 0;
     },
     update(t, camera) {
       sky.position.copy(camera.position);

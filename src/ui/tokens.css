@@ -458,3 +458,9 @@ html.contrast .phone-scrim { background: rgba(0, 0, 0, 0.85); }
   box-shadow: none; text-transform: none; letter-spacing: 0; transform: none;
 }
 #overlay #title-apps button:hover { border-color: var(--accent); }
+
+/* the realistic look: the memory captions and the big splash lose their comic lettering */
+html.real body.ui2 #hud #subtitle-text { font-family: Georgia, 'Times New Roman', serif; font-style: italic; }
+html.real #banner .b-burst { display: none; }
+html.real #banner .b-title { font: 800 clamp(30px, 5vw, 56px) / 1.05 var(--font); letter-spacing: -0.02em; color: #fff; text-shadow: 0 4px 30px rgba(0, 0, 0, 0.6); -webkit-text-stroke: 0; transform: none; }
+html.real #banner .b-sub { font: 600 16px var(--font); letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7); }

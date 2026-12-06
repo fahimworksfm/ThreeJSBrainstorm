@@ -1,5 +1,7 @@
 // The Settings tab: graphics presets, effect switches and sliders, saved in the browser.
 
+import { REAL } from './style.js';
+
 export const PRESETS = {
   low: { ratio: 1, shadows: false, shadowRes: 2048, ao: false, reflections: false, bloom: true, shafts: false, cones: true, paint: false },
   medium: { ratio: 1.25, shadows: true, shadowRes: 2048, ao: false, reflections: true, bloom: true, shafts: true, cones: true, paint: false },
@@ -8,13 +10,14 @@ export const PRESETS = {
 };
 
 export const DEFAULTS = {
-  preset: 'high', ...PRESETS.high,
+  style: 'comic', preset: 'high', ...PRESETS.high,
   lensRain: true, print: true, hatch: true, boil: true, lut: true, hills: true, ghosts: false, calm: false, tag: '', words: true, twos: true, realMap: true, panels: false,
   fov: 58, camera: 'cinematic', sensitivity: 1, volume: 0.8, textSize: 'm', contrast: false,
 };
 
 const ROWS = [
   { group: 'Graphics' },
+  { key: 'style', label: 'Visual style (reloads)', type: 'choice', options: [['real', 'Realistic'], ['comic', 'Comic']] },
   { key: 'preset', label: 'Quality', type: 'choice', options: [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']] },
   { key: 'shadows', label: 'Sun shadows', type: 'toggle' },
   { key: 'ao', label: 'Contact shadows (AO)', type: 'toggle' },
@@ -24,17 +27,17 @@ const ROWS = [
   { key: 'cones', label: 'Lamp light cones', type: 'toggle' },
   { key: 'hills', label: 'Real hills (real map)', type: 'toggle' },
   { key: 'ghosts', label: 'Ghost players online (peer to peer: they can see your IP address)', type: 'toggle' },
-  { group: 'Comic style' },
-  { key: 'print', label: 'Misprinted color plates', type: 'toggle' },
-  { key: 'hatch', label: 'Halftone and hatching', type: 'toggle' },
-  { key: 'boil', label: 'Hand-drawn wobbly lines', type: 'toggle' },
-  { key: 'paint', label: 'Painted distance (brush strokes)', type: 'toggle' },
-  { key: 'lut', label: 'Color grade (texture pack)', type: 'toggle' },
-  { key: 'twos', label: 'Animate on twos', type: 'toggle' },
+  { group: 'Comic style', comic: true },
+  { comic: true, key: 'print', label: 'Misprinted color plates', type: 'toggle' },
+  { comic: true, key: 'hatch', label: 'Halftone and hatching', type: 'toggle' },
+  { comic: true, key: 'boil', label: 'Hand-drawn wobbly lines', type: 'toggle' },
+  { comic: true, key: 'paint', label: 'Painted distance (brush strokes)', type: 'toggle' },
+  { comic: true, key: 'lut', label: 'Color grade (texture pack)', type: 'toggle' },
+  { comic: true, key: 'twos', label: 'Animate on twos', type: 'toggle' },
   { key: 'tag', label: 'Your graffiti tag (letters and numbers)', type: 'text', max: 8, placeholder: 'random', clean: (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) },
-  { key: 'words', label: 'Sound-effect words', type: 'toggle' },
+  { comic: true, key: 'words', label: 'Sound-effect words', type: 'toggle' },
   { key: 'lensRain', label: 'Rain on the lens', type: 'toggle' },
-  { key: 'panels', label: 'Comic panel lines in the sky', type: 'toggle' },
+  { comic: true, key: 'panels', label: 'Comic panel lines in the sky', type: 'toggle' },
   { group: 'World' },
   { key: 'realMap', label: 'Real OpenStreetMap streets', type: 'toggle' },
   { group: 'Camera and sound' },
@@ -53,6 +56,7 @@ export function buildSettings(root, values, onChange) {
   const render = () => {
     root.replaceChildren();
     for (const row of ROWS) {
+      if (row.comic && REAL) continue;
       if (row.group) {
         const h = document.createElement('h3');
         h.textContent = row.group;

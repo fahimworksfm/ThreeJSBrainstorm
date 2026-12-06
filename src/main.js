@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import './toon.js';
+import { REAL } from './style.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -76,7 +77,7 @@ import { Player, MODES, MODE_ORDER, LOOK } from './player.js';
 import { loadMichelle, POSE_STEP } from './hero.js';
 import { Input, IS_TOUCH } from './input.js';
 import { ColliderGrid } from './collide.js';
-import { makeCityEnvironment } from './env.js';
+import { makeCityEnvironment, makeSkyEnvironment } from './env.js';
 import { Minimap, Compass } from './minimap.js';
 import { show as showClip, hide as hideClip, clipTexture, pauseAll as pauseClips } from './media.js';
 import './style.css';
@@ -116,11 +117,12 @@ const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'h
 let pixelRatio = pixelRatioNow();
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
-// neutral tone mapping keeps the illustration's hues saturated (ACES washes them out)
-renderer.toneMapping = THREE.NeutralToneMapping;
+// realistic: AgX, a filmic curve that rolls bright lights off softly like a camera; comic: neutral tone mapping
+// keeps the illustration's hues saturated (ACES washes them out)
+renderer.toneMapping = REAL ? THREE.AgXToneMapping : THREE.NeutralToneMapping;
 // sun shadows (desktop): a shadow box that follows you, refreshed every other frame
 renderer.shadowMap.enabled = !LOW;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.type = REAL ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
 renderer.toneMappingExposure = 1.1;
 document.getElementById('app').appendChild(renderer.domElement);
@@ -777,6 +779,29 @@ function applyInk() {
   g.grain.value = 0.01;
   g.vignette.value = 0.3;
   scene.environmentIntensity = INK.env;
+  if (REAL) {
+    // a camera, not a pen: no ink lines, dots or hatching; a touch of lens fringing, grain and vignette
+    outline.enabled = false;
+    paint.enabled = false;
+    g.shadowDots.value = 0;
+    g.hatch.value = 0;
+    g.printShift.value = 0;
+    g.chroma.value = 0.0035;
+    g.grain.value = 0.018;
+    g.vignette.value = 0.55;
+    scene.environmentIntensity = 0.9;
+  }
+}
+
+// realistic reflections come from the sky itself: rebuilt when the light has moved enough to notice
+const skyEnv = REAL ? makeSkyEnvironment(renderer) : null;
+let skyEnvKey = '';
+function updateSkyEnv(L) {
+  if (!W?.sky) return;
+  const key = `${Math.round(lookMin() / 10)}|${settings.rain ? 1 : 0}|${W.def.id}`;
+  if (key === skyEnvKey) return;
+  skyEnvKey = key;
+  scene.environment = skyEnv.update(W.sky.mesh.material, 1 - nightness(lookMin()));
 }
 
 function applyTime(force = false) {
@@ -810,6 +835,13 @@ function applyTime(force = false) {
   g.contrast.value = L.contrast;
   g.shadowTint.value.set(...L.shadowTint);
   g.highlightTint.value.set(...L.highlightTint);
+  if (REAL) {
+    // AgX is gentle: give it back some punch, like a graded film still (warm light, cool shade)
+    renderer.toneMappingExposure = L.exposure * 1.2;
+    g.saturation.value = 1 + (L.saturation - 1) * 0.7 + 0.12;
+    g.contrast.value = L.contrast * 1.1;
+    g.shadowTint.value.lerp(tmpVec.set(0.92, 0.98, 1.06), 0.6);
+  }
   if (smoke) {
     // everything seen through it goes sepia
     g.highlightTint.value.lerp(tmpVec.set(1.12, 0.86, 0.6), smoke);
@@ -825,6 +857,7 @@ function applyTime(force = false) {
   const smokeSky = (c, k = 1) => c.map((v, i) => v + ([0.6, 0.42, 0.24][i] * (0.75 - 0.45 * nightness(lookMin())) - v) * smoke * k);
   W.sky.set({
     ...L.sky, sunDir: [skySun.x, skySun.y, skySun.z], amount: L.sky.amount * 0.45,
+    ...(REAL ? { sharp: 0, real: true } : {}),
     ...(smoke ? { top: smokeSky(L.sky.top, 0.85), horizon: smokeSky(L.sky.horizon), cloud: smokeSky(L.sky.cloud), sun: smokeSky(L.sky.sun, 0.5), stars: (L.sky.stars ?? 0) * (1 - smoke) } : {}),
   });
   const low = skySun.y;
@@ -833,8 +866,11 @@ function applyTime(force = false) {
   // rim light: warm sunlight by day, cool neon-blue at night
   const nite = nightness(lookMin());
   RIM.color.value.setRGB(...L.sun).lerp(tmpColor.setRGB(0.55, 0.7, 1.25), nite);
-  RIM.strength.value = 0.6 + nite * 0.15;
+  RIM.strength.value = REAL ? 0.08 + nite * 0.12 : 0.6 + nite * 0.15;
   W.clouds.set(L.sky.cloud, L.sky.shade, L.sky.amount * (live ? 0.35 + live.cloud * 1.1 : 1));
+  // the painted cloud cards are comic; the realistic sky keeps only the dome's soft cloud deck
+  W.clouds.group.visible = !REAL;
+  if (REAL) updateSkyEnv(L);
   // plowed streets go a slushy grey under snow
   W.road.setColor(tmpColor.setRGB(...L.road).lerp(snowRoad, SNOW.amount.value * 0.55));
 
@@ -893,7 +929,8 @@ function updateMaterials(L, first) {
       m.color.copy(m.userData.baseColor).multiplyScalar(m.userData.storefront ? Math.min(L.albedo, 1.1) : L.albedo);
       // office floors are mostly lit at once: keep glass towers from glaring at night
       const glow = m.userData.storefront ? 0.5 + L.windows * 0.6 : m.userData.glassy ? Math.min(L.windows, 0.55) : L.windows;
-      m.emissiveIntensity = m.userData.baseEmissive * glow;
+      // through the filmic curve a lit room is a warm glow, not a white-hot panel
+      m.emissiveIntensity = m.userData.baseEmissive * glow * (REAL ? 0.45 : 1);
     } else if (m.blending === THREE.AdditiveBlending && m.map === shared.pool) {
       m.userData.baseOpacity ??= m.opacity;
       m.opacity = m.userData.baseOpacity * L.pools;
@@ -919,7 +956,7 @@ function setAO(on) {
     ao = new N8AOPass(scene, camera, innerWidth, innerHeight);
     Object.assign(ao.configuration, {
       aoRadius: 1.1, distanceFalloff: 0.5, intensity: 2.2, aoSamples: 12, denoiseSamples: 6, denoiseRadius: 10,
-      halfRes: true, depthAwareUpsampling: true, gammaCorrection: false, color: new THREE.Color(0.12, 0.06, 0.1),
+      halfRes: true, depthAwareUpsampling: true, gammaCorrection: false, color: REAL ? new THREE.Color(0, 0, 0) : new THREE.Color(0.12, 0.06, 0.1),
     });
     composer.insertPass(ao, 0);
   }
@@ -1466,22 +1503,23 @@ function applyGfx() {
   }
   settings.bloom = gfx.bloom;
   bloom.enabled = gfx.bloom;
-  grade.uniforms.printShift.value = gfx.print ? INK.printShift ?? 0 : 0;
-  grade.uniforms.hatch.value = gfx.hatch ? INK.hatch ?? 0 : 0;
-  grade.uniforms.shadowDots.value = gfx.hatch ? INK.shadowDots : 0;
-  settings.comicWords = gfx.words;
+  grade.uniforms.printShift.value = gfx.print && !REAL ? INK.printShift ?? 0 : 0;
+  grade.uniforms.hatch.value = gfx.hatch && !REAL ? INK.hatch ?? 0 : 0;
+  grade.uniforms.shadowDots.value = gfx.hatch && !REAL ? INK.shadowDots : 0;
+  settings.comicWords = gfx.words && !REAL;
   // reduce motion: calm camera, steady lines
   JUICE.calm = !!gfx.calm;
   if (W) W.graffiti.tagName = gfx.tag || '';
   outline.material.uniforms.wobble.value = gfx.boil && !gfx.calm ? 1.2 : 0;
   outline.material.uniforms.broken.value = gfx.boil && !gfx.calm ? 0.35 : 0;
-  lutPass.enabled = !!shared.lut && gfx.lut !== false;
-  paint.enabled = !!gfx.paint && !LOW;
+  lutPass.enabled = !!shared.lut && gfx.lut !== false && !REAL;
+  paint.enabled = !!gfx.paint && !LOW && !REAL;
+  outline.enabled = !REAL;
   if (ghosts && W) {
     if (gfx.ghosts && !ghosts.room) ghosts.join(W.def.id);
     if (!gfx.ghosts && ghosts.room) ghosts.leave();
   }
-  POSE_STEP.value = gfx.twos ? 1 / 12 : 0;
+  POSE_STEP.value = gfx.twos && !REAL ? 1 / 12 : 0;
   LOOK.sensitivity = gfx.sensitivity;
   settings.fov = gfx.fov;
   player.cinematic = gfx.camera !== 'classic';
@@ -1491,10 +1529,18 @@ function applyGfx() {
   document.documentElement.dataset.text = gfx.textSize ?? 'm';
   document.documentElement.classList.toggle('contrast', !!gfx.contrast);
   document.documentElement.classList.toggle('calm', !!gfx.calm);
+  document.documentElement.classList.toggle('real', REAL);
   resize();
 }
 function changeSetting(key, value) {
   gfx[key] = value;
+  if (key === 'style') {
+    // the comic look patches the lighting shaders at load: switching styles needs a fresh start
+    store.set('gfx', gfx);
+    hud.toast(value === 'real' ? 'Switching to the realistic look…' : 'Switching to the comic look…');
+    setTimeout(() => location.reload(), 300);
+    return;
+  }
   if (key === 'preset') Object.assign(gfx, PRESETS[value]);
   else if (key in PRESETS.low) gfx.preset = 'custom';
   store.set('gfx', gfx);
@@ -1592,14 +1638,15 @@ const firstDistrict = params.get('district') || store.get('district', 'astoria')
 fade.querySelector('span').textContent = settings.realMap ? 'Loading real streets…' : '';
 showCard(DISTRICTS[firstDistrict] ?? DISTRICTS.astoria);
 fade.classList.add('show');
-loadTexturePack(shared, './textures/', { small: LOW, renderer })
+// the hand-painted texture sheets are part of the comic look
+(REAL ? Promise.resolve(0) : loadTexturePack(shared, './textures/', { small: LOW, renderer }))
   .then((n) => {
     if (!n) return;
     console.info(`texture pack: ${n} hand-drawn sheets`);
     if (shared.lut) {
       lutPass.lut = shared.lut.texture;
       lutPass.intensity = shared.lut.intensity;
-      lutPass.enabled = gfx.lut !== false;
+      lutPass.enabled = gfx.lut !== false && !REAL;
     }
     // keep them across neighborhood changes
     for (const f of Object.values(shared.facade)) sharedTextures.add(f.map).add(f.emissiveMap);
@@ -2353,7 +2400,8 @@ function frame(now) {
 
   // comic-movie touches: speed lines and a wider lens as you pick up speed
   const rush = gfx.calm ? 0 : player.rush; // no speed lines or lens kick with Reduce motion
-  grade.uniforms.speed.value += (rush - grade.uniforms.speed.value) * Math.min(1, dt * 4);
+  const lines = REAL ? 0 : rush; // comic speed lines; the realistic look keeps just the FOV kick
+  grade.uniforms.speed.value += (lines - grade.uniforms.speed.value) * Math.min(1, dt * 4);
   const fov = baseFov + rush * 12;
   if (Math.abs(camera.fov - fov) > 0.05) {
     camera.fov += (fov - camera.fov) * Math.min(1, dt * 3);

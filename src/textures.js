@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { REAL } from './style.js';
 import { rand, range, pick, chance } from './random.js';
 
 // Facade texture tile: 16 windows x 32 floors
@@ -54,6 +55,11 @@ export function makeFacade(style) {
   const hgt = ch.getContext('2d'); // relief: 128 = wall plane, brighter = sticks out
   hgt.fillStyle = 'rgb(128,128,128)';
   hgt.fillRect(0, 0, W, H);
+  // roughness (green channel): matte masonry, glass close to a mirror so it reflects the real sky
+  const cr = makeCanvas(W, H);
+  const rough = cr.getContext('2d');
+  rough.fillStyle = s.curtain ? 'rgb(90,90,90)' : 'rgb(235,235,235)';
+  rough.fillRect(0, 0, W, H);
   m.fillStyle = s.wall;
   m.fillRect(0, 0, W, H);
   // painterly variation in the wall
@@ -137,19 +143,30 @@ export function makeFacade(style) {
       }
       hgt.fillStyle = s.curtain ? 'rgb(110,110,110)' : 'rgb(40,40,40)'; // glass sits back in the wall
       hgt.fillRect(x, y, w, h);
-      // glass: sky at the top, deep blue below, a diagonal glint
-      const g = m.createLinearGradient(0, y, 0, y + h);
-      g.addColorStop(0, s.curtain ? '#9fc3de' : '#8fb0cc');
-      g.addColorStop(1, s.curtain ? '#1f3552' : '#2b3d5c');
-      m.fillStyle = g;
-      m.fillRect(x, y, w, h);
-      m.fillStyle = 'rgba(255,255,255,0.18)';
-      m.beginPath();
-      m.moveTo(x + w * 0.15, y + h);
-      m.lineTo(x + w * 0.45, y);
-      m.lineTo(x + w * 0.6, y);
-      m.lineTo(x + w * 0.3, y + h);
-      m.fill();
+      rough.fillStyle = 'rgb(18,18,18)';
+      rough.fillRect(x, y, w, h);
+      if (REAL) {
+        // dark glass: what it shows comes from the reflections, not paint
+        const g = m.createLinearGradient(0, y, 0, y + h);
+        g.addColorStop(0, s.curtain ? '#33404f' : '#2c333d');
+        g.addColorStop(1, s.curtain ? '#121a24' : '#14181e');
+        m.fillStyle = g;
+        m.fillRect(x, y, w, h);
+      } else {
+        // glass: sky at the top, deep blue below, a diagonal glint
+        const g = m.createLinearGradient(0, y, 0, y + h);
+        g.addColorStop(0, s.curtain ? '#9fc3de' : '#8fb0cc');
+        g.addColorStop(1, s.curtain ? '#1f3552' : '#2b3d5c');
+        m.fillStyle = g;
+        m.fillRect(x, y, w, h);
+        m.fillStyle = 'rgba(255,255,255,0.18)';
+        m.beginPath();
+        m.moveTo(x + w * 0.15, y + h);
+        m.lineTo(x + w * 0.45, y);
+        m.lineTo(x + w * 0.6, y);
+        m.lineTo(x + w * 0.3, y + h);
+        m.fill();
+      }
       if (s.timber) {
         // leaded casement: a diamond lattice
         m.strokeStyle = 'rgba(40,30,25,0.55)';
@@ -205,6 +222,8 @@ export function makeFacade(style) {
         m.fillRect(ax, ay, aw, 6);
         hgt.fillStyle = 'rgb(235,235,235)';
         hgt.fillRect(ax, ay, aw, 6);
+        rough.fillStyle = 'rgb(150,150,150)';
+        rough.fillRect(ax, ay, aw, 6);
         m.fillStyle = '#8b8b88';
         for (let k = 1; k < aw - 1; k += 2) m.fillRect(ax + k, ay + 1, 1, 4);
         e.fillStyle = '#000';
@@ -212,7 +231,9 @@ export function makeFacade(style) {
       }
     }
   }
-  return { map: canvasTexture(cm), emissiveMap: canvasTexture(ce), normalMap: heightToNormal(ch, 3) };
+  const roughnessMap = canvasTexture(cr);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  return { map: canvasTexture(cm), emissiveMap: canvasTexture(ce), normalMap: heightToNormal(ch, 3), roughnessMap };
 }
 
 /** Turn a grayscale height canvas into a tangent-space normal map (tiles seamlessly). */

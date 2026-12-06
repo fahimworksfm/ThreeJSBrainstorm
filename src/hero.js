@@ -59,7 +59,8 @@ export async function loadHero(urls = {}) {
   const [avatar, motion, body] = await Promise.all([
     loadModel(urls.avatar ?? `${BASE}models/readyplayer.me.glb`, 'avatar'),
     loadMotion(urls.motion),
-    loadModel(urls.body ?? `${BASE}models/hero-body.glb`, 'body').catch(() => null),
+    // the painted body is the comic hero; the realistic look keeps the avatar's own mesh
+    urls.noBody ? null : loadModel(urls.body ?? `${BASE}models/hero-body.glb`, 'body').catch(() => null),
   ]);
   const root = avatar.scene;
   // the hero's own body (public/models/hero-body.glb, from the character sheet) on the avatar's skeleton; the

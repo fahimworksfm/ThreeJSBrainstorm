@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { REAL } from './style.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CURB, D } from './config.js';
 import {
@@ -740,6 +741,12 @@ export function buildBuildings(layout, shared) {
       roughness: glassy ? 0.35 : 0.9,
       metalness: glassy ? 0.5 : 0,
     });
+    // realistic: the facade's own roughness (matte brick, mirror-like glass) instead of one value
+    if (REAL && tex.roughnessMap) {
+      mat.roughnessMap = tex.roughnessMap;
+      mat.roughness = 1;
+      mat.metalness = glassy ? 0.2 : 0;
+    }
     mat.userData.glassy = glassy;
     group.add(new THREE.Mesh(mergeAll(geos), mat));
   }
